@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>보스 체크 시스템</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      padding: 20px;
+    }
+    h1 {
+      margin-bottom: 10px;
+    }
+    #controls {
+      margin-bottom: 40px;
+    }
+    #add-user-btn, #reset-status-btn {
+      margin-right: 10px;
+    }
+    #container {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: min-content;
+      justify-content: space-evenly;
+      gap: 40px;
+      overflow-x: auto;
+    }
+    .user-block {
+      width: 250px;
+      border: 1px solid #ccc;
+      padding: 10px;
+      border-radius: 8px;
+    }
+    .char-block {
+      border: 1px dashed #ccc;
+      padding: 5px;
+      margin-top: 10px;
+      border-radius: 6px;
+    }
+    .char-name {
+      font-weight: bold;
+      margin-top: 10px;
+      font-size: 1.1em;
+    }
+    h3 {
+      font-size: 1.3em;
+    }
+    .boss-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .boss-item {
+      display: flex;
+      align-items: center;
+    }
+    .boss-button {
+      padding: 4px 6px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+      background-color: #f7b6b6;
+      cursor: pointer;
+      white-space: nowrap;
+      margin-right: 4px;
+      font-size: 0.9em;
+      min-width: fit-content;
+    }
+    .boss-button.done {
+      background-color: #87d787;
+    }
+    .delete-button {
+      padding: 2px 6px;
+      font-size: 0.6em;
+      background-color: #f48c8c;
+      color: #333;
+      border-radius: 4px;
+      cursor: pointer;
+      margin-left: 4px;
+    }
+    .char-name .delete-button {
+      margin-left: 8px;
+    }
+    .add-button {
+      margin-top: 6px;
+      background-color: #4285f4;
+      color: white;
+      padding: 2px 6px;
+      border-radius: 4px;
+      cursor: pointer;
+      width: fit-content;
+      font-size: 0.7em;
+    }
+  </style>
+</head>
+<body>
+  <h1>주간 보스</h1>
+  <div id="controls">
+    <button id="add-user-btn">사용자 추가</button>
+    <button id="reset-status-btn">전체 보스 미클리어로 초기화</button>
+  </div>
+  <div id="container"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyDQgviN0Prk6Jjn_bHO6Ih1JuR1DgUrhvs",
+      authDomain: "discord-bot-data-58877.firebaseapp.com",
+      databaseURL: "https://discord-bot-data-58877-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "discord-bot-data-58877",
+      storageBucket: "discord-bot-data-58877.appspot.com",
+      messagingSenderId: "192444289093",
+      appId: "1:192444289093:web:49eda6f060359ffe48532c"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    const container = document.getElementById("container");
+    const addUserBtn = document.getElementById("add-user-btn");
+    const resetStatusBtn = document.getElementById("reset-status-btn");
+
+    addUserBtn.onclick = () => {
+      const userId = prompt("추가할 사용자 이름:");
+      if (!userId) return;
+      const timestamp = Date.now();
+      db.ref(`boss_data/${userId}`).set({ "__meta": { timestamp } });
+    };
+
+    resetStatusBtn.onclick = () => {
+      if (!confirm("모든 보스를 미클리어(빨간색) 상태로 초기화할까요?")) return;
+      db.ref("boss_data").once("value", snapshot => {
+        const data = snapshot.val();
+        if (!data) return;
+        for (const [userId, userData] of Object.entries(data)) {
+          for (const [charName, charData] of Object.entries(userData)) {
+            if (charName.startsWith("__")) continue;
+            for (const [bossName, bossData] of Object.entries(charData)) {
+              if (bossName.startsWith("__")) continue;
+              db.ref(`boss_data/${userId}/${charName}/${bossName}/status`).set(false);
+            }
+          }
+        }
+      });
+    };
+
+    function renderData(snapshot) {
+  const data = snapshot.val();
+  container.innerHTML = "";
+  if (!data) return;
+
+  const userEntries = Object.entries(data).sort((a, b) => {
+    const t1 = a[1]?.__meta?.timestamp || 0;
+    const t2 = b[1]?.__meta?.timestamp || 0;
+    return t1 - t2;
+  });
+
+  for (const [userId, userData] of userEntries) {
+    const userBlock = document.createElement("div");
+    userBlock.className = "user-block";
+
+    const title = document.createElement("h3");
+    title.textContent = userId;
+
+    const delUserBtn = document.createElement("span");
+    delUserBtn.textContent = "제거";
+    delUserBtn.className = "delete-button";
+    delUserBtn.onclick = () => {
+      if (confirm("이 사용자를 삭제할까요?")) {
+        db.ref(`boss_data/${userId}`).remove();
+      }
+    };
+
+    const editUserBtn = document.createElement("span");
+    editUserBtn.textContent = " ✎";
+    editUserBtn.className = "delete-button";
+    editUserBtn.onclick = () => {
+      const newName = prompt("새 사용자 이름:", userId);
+      if (newName && newName !== userId) {
+        db.ref(`boss_data/${newName}`).set(userData);
+        db.ref(`boss_data/${userId}`).remove();
+      }
+    };
+
+    title.appendChild(delUserBtn);
+    title.appendChild(editUserBtn);
+    userBlock.appendChild(title);
+
+    const characters = Object.entries(userData).filter(([k]) => !k.startsWith("__"))
+      .sort((a, b) => {
+        const t1 = a[1]?.__meta?.timestamp || 0;
+        const t2 = b[1]?.__meta?.timestamp || 0;
+        return t1 - t2;
+      });
+
+    for (const [charName, bosses] of characters) {
+      const charBlock = document.createElement("div");
+      charBlock.className = "char-block";
+
+      const charTitle = document.createElement("div");
+      charTitle.className = "char-name";
+      charTitle.textContent = `[${charName}]`;
+
+      const delCharBtn = document.createElement("span");
+      delCharBtn.textContent = "제거";
+      delCharBtn.className = "delete-button";
+      delCharBtn.onclick = () => {
+        if (confirm("이 캐릭터를 삭제할까요?")) {
+          db.ref(`boss_data/${userId}/${charName}`).remove();
+        }
+      };
+
+      const editCharBtn = document.createElement("span");
+      editCharBtn.textContent = " ✎";
+      editCharBtn.className = "delete-button";
+      editCharBtn.onclick = () => {
+        const newChar = prompt("새 캐릭터 이름:", charName);
+        if (newChar && newChar !== charName) {
+          db.ref(`boss_data/${userId}/${newChar}`).set(bosses);
+          db.ref(`boss_data/${userId}/${charName}`).remove();
+        }
+      };
+
+      charTitle.appendChild(delCharBtn);
+      charTitle.appendChild(editCharBtn);
+      charBlock.appendChild(charTitle);
+
+      const bossList = document.createElement("div");
+      bossList.className = "boss-list";
+
+      const sortedBosses = Object.entries(bosses).filter(([k]) => !k.startsWith("__"))
+        .sort((a, b) => {
+          const t1 = a[1]?.__meta?.timestamp || 0;
+          const t2 = b[1]?.__meta?.timestamp || 0;
+          return t1 - t2;
+        });
+
+      for (const [bossName, bossData] of sortedBosses) {
+        const status = bossData?.status || false;
+        const bossItem = document.createElement("div");
+        bossItem.className = "boss-item";
+
+        const bossBtn = document.createElement("div");
+        bossBtn.className = "boss-button";
+        bossBtn.textContent = bossName;
+        if (status) bossBtn.classList.add("done");
+        bossBtn.onclick = () => {
+          db.ref(`boss_data/${userId}/${charName}/${bossName}/status`).set(!status);
+        };
+
+        const delBossBtn = document.createElement("span");
+        delBossBtn.textContent = "x";
+        delBossBtn.className = "delete-button";
+        delBossBtn.onclick = () => {
+          if (confirm("이 보스를 삭제할까요?")) {
+            db.ref(`boss_data/${userId}/${charName}/${bossName}`).remove();
+          }
+        };
+
+        const editBossBtn = document.createElement("span");
+        editBossBtn.textContent = " ✎";
+        editBossBtn.className = "delete-button";
+        editBossBtn.onclick = () => {
+          const newName = prompt("새 보스 이름:", bossName);
+          if (newName && newName !== bossName) {
+            db.ref(`boss_data/${userId}/${charName}/${newName}`).set(bossData);
+            db.ref(`boss_data/${userId}/${charName}/${bossName}`).remove();
+          }
+        };
+
+        bossItem.appendChild(bossBtn);
+        bossItem.appendChild(delBossBtn);
+        bossItem.appendChild(editBossBtn);
+        bossList.appendChild(bossItem);
+      }
+
+      const addBossBtn = document.createElement("div");
+      addBossBtn.className = "add-button";
+      addBossBtn.textContent = "+ 보스 추가";
+      addBossBtn.onclick = () => {
+        const bossName = prompt("보스 이름:");
+        if (!bossName) return;
+        const timestamp = Date.now();
+        db.ref(`boss_data/${userId}/${charName}/${bossName}`).set({ __meta: { timestamp }, status: false });
+      };
+
+      charBlock.appendChild(bossList);
+      charBlock.appendChild(addBossBtn);
+      userBlock.appendChild(charBlock);
+    }
+
+    const addCharBtn = document.createElement("div");
+    addCharBtn.className = "add-button";
+    addCharBtn.textContent = "+ 캐릭터 추가";
+    addCharBtn.onclick = () => {
+      const charName = prompt("캐릭터 이름:");
+      if (!charName) return;
+      const timestamp = Date.now();
+      db.ref(`boss_data/${userId}`).once("value").then(snapshot => {
+        if (!snapshot.exists()) {
+          db.ref(`boss_data/${userId}`).set({ "__meta": { timestamp } });
+        }
+        db.ref(`boss_data/${userId}/${charName}`).set({ "__meta": { timestamp } });
+      });
+    };
+
+    userBlock.appendChild(addCharBtn);
+    container.appendChild(userBlock);
+  }
+}
+
+db.ref("boss_data").on("value", renderData);
+  </script>
+</body>
+</html>
